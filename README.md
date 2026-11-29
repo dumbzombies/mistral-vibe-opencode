@@ -1,5 +1,7 @@
 # mistral-vibe-opencode
 
+[![CI](https://github.com/dumbzombies/mistral-vibe-opencode/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dumbzombies/mistral-vibe-opencode/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-dumbzombies.github.io%2Fopencode-blue)](https://dumbzombies.github.io/mistral-vibe-opencode/) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 Mistral Vibe as an [opencode](https://opencode.ai) plugin.
 
 Mistral bills tool use against an API key's $30/month budget. The Vibe client draws on a
@@ -57,7 +59,9 @@ opencode reads the key from its own provider config.
 | `zai-glm-5-3-flash` | 1M | reasoning, vision |
 | `deepseek-v4-1-flash-1017` | 1M | reasoning, vision |
 
-Thinking levels are clamped per model, so no `reasoningEffort` value gets a 422. A level the
+Output caps in the provider block are the measured ceilings (GLM 128k, DeepSeek 128k,
+Large 256k, Medium 256k), and thinking levels are clamped per model, so no `reasoningEffort`
+value gets a 422. A level the
 model does not accept is floored to its weakest wire level rather than forwarded verbatim.
 
 ## How it runs
