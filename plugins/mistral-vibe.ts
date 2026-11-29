@@ -56,7 +56,7 @@ function rec(value: unknown): Rec | undefined {
 }
 
 function userAgent(): string {
-  return `mistral-client-python/Mistral-Vibe/${process.env.MISTRAL_VIBE_VERSION || "3.1.4"}`;
+  return `mistral-client-python/Mistral-Vibe/${process.env.MISTRAL_VIBE_VERSION || "3.1.5"}`;
 }
 
 function diskKeys(): string[] {
@@ -129,11 +129,11 @@ function reasoningText(content: unknown): string {
 // reasoning and returns an empty reply, so it maps to `low`. `max` passes
 // through: the endpoint accepts it and it is the only level above `high`.
 const NEAREST_LOW_HIGH: Record<string, string> = {
-  off: "low", minimal: "low", low: "low", medium: "low", high: "high", xhigh: "high", max: "max",
+  off: "low", none: "low", minimal: "low", low: "low", medium: "low", high: "high", xhigh: "high", max: "max", ultra: "max",
 };
-const NO_LOW: Record<string, string> = { ...NEAREST_LOW_HIGH, off: "none", minimal: "none", low: "none", medium: "high" };
-const OFF_NONE: Record<string, string> = { ...NEAREST_LOW_HIGH, off: "none", minimal: "none", xhigh: "xhigh" };
-const LARGE: Record<string, string> = { ...NEAREST_LOW_HIGH, medium: "medium", max: "high" };
+const NO_LOW: Record<string, string> = { ...NEAREST_LOW_HIGH, off: "none", none: "none", minimal: "none", low: "none", medium: "none", high: "high", xhigh: "high", max: "high", ultra: "high" };
+const OFF_NONE: Record<string, string> = { ...NEAREST_LOW_HIGH, off: "none", none: "none", minimal: "none", medium: "low", xhigh: "xhigh" };
+const LARGE: Record<string, string> = { ...NEAREST_LOW_HIGH, off: "low", none: "low", minimal: "low", medium: "medium", high: "high", xhigh: "high", max: "high", ultra: "high" };
 
 const REASONING_EFFORTS: Record<string, Record<string, string>> = {
   "zai-glm-5-3": NEAREST_LOW_HIGH,
@@ -512,15 +512,29 @@ type CatalogModel = {
   owned_by: string;
   context_length?: number;
   max_context_length?: number;
+  max_output_tokens?: number;
   capabilities: { reasoning: boolean; function_calling: boolean; vision: boolean };
 };
 
 let catalogCache: { models: CatalogModel[]; at: number } | null = null;
 let budgetCache: { data: unknown; at: number } | null = null;
 
+// Output ceilings measured on the live endpoint (2026-11-27):
+// `mistral-large-4-0` enforces 262144 upstream ("supports at most 262144
+// completion tokens"); the other four accept anything up to 2M, so these are
+// conservative serving caps, not upstream limits.
+const MEASURED_MAX_TOKENS: Record<string, number> = {
+  "zai-glm-5-3": 131072,
+  "zai-glm-5-3-flash": 131072,
+  "deepseek-v4-1-flash-1017": 128000,
+  "mistral-large-4-0": 262144,
+  "mistral-medium-latest": 262144,
+};
+
 function catalogEntry(id: string, context?: number, caps?: Rec): CatalogModel {
   const fallback = FALLBACK_MODELS.find((m) => m.id === id);
   const size = context ?? fallback?.context;
+  const output = MEASURED_MAX_TOKENS[id];
   const bool = (a: unknown, b: unknown, dflt: boolean) =>
     typeof a === "boolean" ? a : typeof b === "boolean" ? b : dflt;
   return {
@@ -528,6 +542,7 @@ function catalogEntry(id: string, context?: number, caps?: Rec): CatalogModel {
     object: "model",
     owned_by: "mistral",
     ...(size ? { context_length: size, max_context_length: size } : {}),
+    ...(output ? { max_output_tokens: output } : {}),
     capabilities: {
       reasoning: bool(caps?.reasoning, fallback?.reasoning, false),
       function_calling: bool(caps?.function_calling, fallback?.tools, false),

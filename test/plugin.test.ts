@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 // A fixed port made this suite depend on whatever else is running: another
 // project's gateway squatting 8897 answered the health check, the plugin failed
 // silently on EADDRINUSE, and every assertion then measured the wrong server.
@@ -490,5 +490,97 @@ describe("secret hygiene", () => {
     } finally {
       await Bun.write(`${process.env.MISTRAL_VIBE_STATE_DIR}/keys.json`, JSON.stringify({ keys: [] }));
     }
+  });
+});
+
+describe("measured catalog (parity with hermes + omp/pi)", () => {
+  const MOCK_PORT = Number(process.env.MISTRAL_VIBE_OC_PORT) + 1;
+  let models: Record<string, any>;
+  beforeAll(async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (String(url).includes("/v1/models?surface")) {
+        // The plugin points at MISTRAL_BASE; return the catalog from a fresh mock.
+        return Response.json({ data: [] });
+      }
+      return prevFetch(input as any);
+    }) as typeof fetch;
+    // The mock upstream serves GET {data:[]} (empty), so /v1/models returns the
+    // FALLBACK_MODELS list, which is where the caps const is exercised.
+    const r = await (await fetch(`${base}/v1/models`)).json();
+    globalThis.fetch = prevFetch;
+    models = new Map(r.data.map((m: any) => [m.id, m]));
+  });
+
+  test("/v1/models serves the measured output caps", () => {
+    expect(models.get("zai-glm-5-3").max_output_tokens).toBe(131072);
+    expect(models.get("zai-glm-5-3-flash").max_output_tokens).toBe(131072);
+    expect(models.get("deepseek-v4-1-flash-1017").max_output_tokens).toBe(128000);
+    expect(models.get("mistral-large-4-0").max_output_tokens).toBe(262144);
+    expect(models.get("mistral-medium-latest").max_output_tokens).toBe(262144);
+  });
+
+  test("unmeasured models carry no invented cap", () => {
+    expect(models.get("codestral-latest").max_output_tokens).toBeUndefined();
+  });
+
+  test("the client UA is the current Vibe version", async () => {
+    const s0 = seen.length;
+    await post({ model: "zai-glm-5-3-flash", messages: [] });
+    expect(seen.at(s0)?.ua).toBe("mistral-client-python/Mistral-Vibe/3.1.5");
+  });
+});
+
+describe("concurrency: parallel turns do not cross wires", () => {
+  const enc = new TextEncoder();
+  let prevFetch: typeof fetch;
+  beforeAll(() => {
+    prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (!String(url).includes("/chat/completions")) return prevFetch(input as any, init);
+      const body = JSON.parse(String(init?.body)) as { messages?: { content?: string }[] };
+      const tag = body.messages?.[0]?.content ?? "";
+      const delay = tag === "a" ? 30 : tag === "b" ? 15 : 5;
+      return new Response(
+        new ReadableStream({
+          async start(c) {
+            await new Promise((r) => setTimeout(r, delay));
+            for (let i = 0; i < 3; i++) {
+              c.enqueue(enc.encode(`data: ${JSON.stringify({ id: tag, object: "chat.completion.chunk", choices: [{ index: 0, delta: { content: `${tag}-${i} ` }, finish_reason: null }] })}\n\n`));
+              await new Promise((r) => setTimeout(r, 10));
+            }
+            c.enqueue(enc.encode(`data: ${JSON.stringify({ id: tag, object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`));
+            c.close();
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    }) as typeof fetch;
+  });
+
+  test("three parallel streaming turns each see only their own chunks", async () => {
+    const texts = await Promise.all(
+      (["a", "b", "c"] as const).map(async (tag) => {
+        const r = await post({ model: "zai-glm-5-3-flash", messages: [{ role: "user", content: tag }], stream: true });
+        const raw = await r.text();
+        const chunks = raw
+          .split("\n")
+          .filter((l) => l.startsWith("data: ") && !l.includes("[DONE]"))
+          .map((l) => JSON.parse(l.slice(6)) as { choices?: { delta?: { content?: string } }[] });
+        const joined = chunks.map((c) => c.choices?.[0]?.delta?.content ?? "").join("");
+        const own = chunks.every((c) => (c.choices?.[0]?.delta?.content ?? "").startsWith(tag) || c.choices?.[0]?.delta?.content === undefined);
+        return { own, complete: joined === `${tag}-0 ${tag}-1 ${tag}-2 ` };
+      }),
+    );
+    for (const t of texts) {
+      expect(t.own).toBe(true);
+      expect(t.complete).toBe(true);
+    }
+  });
+
+  afterAll(() => {
+    globalThis.fetch = prevFetch;
   });
 });
