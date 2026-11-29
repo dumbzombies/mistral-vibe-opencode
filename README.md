@@ -53,11 +53,11 @@ opencode reads the key from its own provider config.
 
 | id | context | notes |
 |---|---|---|
-| `mistral-large-4-0` | 1M | reasoning, vision |
-| `mistral-medium-latest` | 256k | reasoning, vision |
-| `zai-glm-5-3` | 1M | reasoning |
-| `zai-glm-5-3-flash` | 1M | reasoning, vision |
-| `deepseek-v4-1-flash-1017` | 1M | reasoning, vision |
+| `mistral-large-4` | 1M | reasoning, vision |
+| `mistral-medium` | 256k | reasoning, vision |
+| `glm-5.3` | 1M | reasoning |
+| `glm-5.3-flash` | 1M | reasoning, vision |
+| `deepseek-v4.1-flash` | 1M | reasoning, vision |
 
 Output caps in the provider block are the measured ceilings (GLM 128k, DeepSeek 128k,
 Large 256k, Medium 256k), and thinking levels are clamped per model, so no `reasoningEffort`

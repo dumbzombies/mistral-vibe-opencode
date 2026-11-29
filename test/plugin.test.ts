@@ -514,15 +514,29 @@ describe("measured catalog (parity with hermes + omp/pi)", () => {
   });
 
   test("/v1/models serves the measured output caps", () => {
-    expect(models.get("zai-glm-5-3").max_output_tokens).toBe(131072);
-    expect(models.get("zai-glm-5-3-flash").max_output_tokens).toBe(131072);
-    expect(models.get("deepseek-v4-1-flash-1017").max_output_tokens).toBe(128000);
-    expect(models.get("mistral-large-4-0").max_output_tokens).toBe(262144);
-    expect(models.get("mistral-medium-latest").max_output_tokens).toBe(262144);
+    expect(models.get("glm-5.3").max_output_tokens).toBe(131072);
+    expect(models.get("glm-5.3-flash").max_output_tokens).toBe(131072);
+    expect(models.get("deepseek-v4.1-flash").max_output_tokens).toBe(128000);
+    expect(models.get("mistral-large-4").max_output_tokens).toBe(262144);
+    expect(models.get("mistral-medium").max_output_tokens).toBe(262144);
   });
 
   test("unmeasured models carry no invented cap", () => {
     expect(models.get("codestral-latest").max_output_tokens).toBeUndefined();
+  });
+
+  test("friendly ids translate to the wire; wire ids stay accepted", async () => {
+    const s0 = seen.length;
+    await post({ model: "glm-5.3-flash", messages: [], reasoning_effort: "medium" });
+    expect(seen.at(s0)?.body.model).toBe("zai-glm-5-3-flash");
+    expect(seen.at(s0)?.body.reasoning_effort).toBe("low");
+    const s1 = seen.length;
+    await post({ model: "mistral-large-4-0", messages: [] });
+    expect(seen.at(s1)?.body.model).toBe("mistral-large-4-0");
+    const s2 = seen.length;
+    await post({ model: "mistral-medium", messages: [], reasoning_effort: "high" });
+    expect(seen.at(s2)?.body.model).toBe("mistral-medium-latest");
+    expect(seen.at(s2)?.body.reasoning_effort).toBe("high");
   });
 
   test("the client UA is the current Vibe version", async () => {

@@ -9,7 +9,7 @@
         "apiKey": "local"
       },
       "models": {
-        "zai-glm-5-3": {
+        "glm-5.3": {
           "name": "GLM 5.3 (Vibe)",
           "reasoning": true,
           "attachment": false,
@@ -17,7 +17,7 @@
           "limit": { "context": 1048576, "output": 131072 },
           "options": { "reasoningEffort": "high" }
         },
-        "zai-glm-5-3-flash": {
+        "glm-5.3-flash": {
           "name": "GLM 5.3 Flash (Vibe)",
           "reasoning": true,
           "attachment": true,
@@ -25,7 +25,7 @@
           "limit": { "context": 1048576, "output": 131072 },
           "options": { "reasoningEffort": "high" }
         },
-        "deepseek-v4-1-flash-1017": {
+        "deepseek-v4.1-flash": {
           "name": "DeepSeek V4.1 Flash (Vibe)",
           "reasoning": true,
           "attachment": true,
@@ -33,7 +33,7 @@
           "limit": { "context": 1048576, "output": 128000 },
           "options": { "reasoningEffort": "high" }
         },
-        "mistral-large-4-0": {
+        "mistral-large-4": {
           "name": "Mistral Large 4 (Vibe)",
           "reasoning": true,
           "attachment": true,
@@ -41,7 +41,7 @@
           "limit": { "context": 1048576, "output": 262144 },
           "options": { "reasoningEffort": "medium" }
         },
-        "mistral-medium-latest": {
+        "mistral-medium": {
           "name": "Mistral Medium (Vibe)",
           "reasoning": true,
           "attachment": true,

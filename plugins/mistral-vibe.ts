@@ -128,6 +128,32 @@ function reasoningText(content: unknown): string {
 // (as this table used to) is the level that spends the whole output budget on
 // reasoning and returns an empty reply, so it maps to `low`. `max` passes
 // through: the endpoint accepts it and it is the only level above `high`.
+/**
+ * Friendly ids opencode shows (its model list renders the id, not the name) and
+ * the wire ids Mistral accepts. The provider block in opencode.jsonc and every
+ * request use the friendly id; this map translates at the upstream boundary.
+ * Wire ids keep working as aliases.
+ */
+const WIRE_MODELS: Record<string, string> = {
+  "glm-5.3-flash": "zai-glm-5-3-flash",
+  "glm-5.3": "zai-glm-5-3",
+  "deepseek-v4.1-flash": "deepseek-v4-1-flash-1017",
+  "mistral-large-4": "mistral-large-4-0",
+  "mistral-medium": "mistral-medium-latest",
+};
+
+function wireModel(model: unknown): string {
+  const id = String(model ?? "");
+  return Object.hasOwn(WIRE_MODELS, id) ? WIRE_MODELS[id] : id;
+}
+
+function friendlyId(wire: string): string {
+  for (const [friendly, target] of Object.entries(WIRE_MODELS)) {
+    if (target === wire) return friendly;
+  }
+  return wire;
+}
+
 const NEAREST_LOW_HIGH: Record<string, string> = {
   off: "low", none: "low", minimal: "low", low: "low", medium: "low", high: "high", xhigh: "high", max: "max", ultra: "max",
 };
@@ -145,6 +171,7 @@ const REASONING_EFFORTS: Record<string, Record<string, string>> = {
 
 function mapReasoning(effort: unknown, model: unknown): string | undefined {
   if (effort === undefined || effort === null || effort === "") return undefined;
+  model = wireModel(model);
   // Own-property lookups only: a model or level named "constructor" or
   // "__proto__" would otherwise resolve to an Object.prototype member and turn
   // reasoning_effort into an inherited value (or `{}`).
@@ -183,7 +210,7 @@ const EFFORT_RANK: Record<string, number> = {
  * high}, and would fail to fall back to `none` on a model that has it.
  */
 function effortLadder(model: unknown): string[] {
-  const name = String(model);
+  const name = wireModel(model);
   const table = Object.hasOwn(REASONING_EFFORTS, name) ? REASONING_EFFORTS[name] : undefined;
   if (!table) return [];
   const wire = new Set(Object.values(table));
@@ -221,6 +248,7 @@ function normalizeBody(body0: Rec): Rec {
     if (mapped === undefined) delete out.reasoning_effort;
     else out.reasoning_effort = mapped;
   }
+  if (typeof out.model === "string") out.model = wireModel(out.model);
   // Mistral rejects `reasoning_content` on replayed assistant turns
   // (422 extra_forbidden); reasoning is output-only.
   if (Array.isArray(out.messages)) {
@@ -495,11 +523,11 @@ async function upstreamChat(body: Rec, stream: boolean, token?: string): Promise
 // ---------- model catalog and budget ----------
 
 const FALLBACK_MODELS = [
-  { id: "mistral-large-4-0", context: 1048576, reasoning: true, vision: true, tools: true },
-  { id: "mistral-medium-latest", context: 262144, reasoning: true, vision: true, tools: true },
-  { id: "zai-glm-5-3", context: 1048576, reasoning: true, vision: false, tools: true },
-  { id: "zai-glm-5-3-flash", context: 1048576, reasoning: true, vision: true, tools: true },
-  { id: "deepseek-v4-1-flash-1017", context: 1048576, reasoning: true, vision: true, tools: true },
+  { id: "mistral-large-4", context: 1048576, reasoning: true, vision: true, tools: true },
+  { id: "mistral-medium", context: 262144, reasoning: true, vision: true, tools: true },
+  { id: "glm-5.3", context: 1048576, reasoning: true, vision: false, tools: true },
+  { id: "glm-5.3-flash", context: 1048576, reasoning: true, vision: true, tools: true },
+  { id: "deepseek-v4.1-flash", context: 1048576, reasoning: true, vision: true, tools: true },
   { id: "codestral-latest", context: 256000, reasoning: false, vision: false, tools: true },
   { id: "ministral-14b-latest", context: 131072, reasoning: false, vision: false, tools: true },
   { id: "ministral-8b-latest", context: 131072, reasoning: false, vision: false, tools: true },
@@ -534,7 +562,7 @@ const MEASURED_MAX_TOKENS: Record<string, number> = {
 function catalogEntry(id: string, context?: number, caps?: Rec): CatalogModel {
   const fallback = FALLBACK_MODELS.find((m) => m.id === id);
   const size = context ?? fallback?.context;
-  const output = MEASURED_MAX_TOKENS[id];
+  const output = MEASURED_MAX_TOKENS[wireModel(id)] ?? MEASURED_MAX_TOKENS[id];
   const bool = (a: unknown, b: unknown, dflt: boolean) =>
     typeof a === "boolean" ? a : typeof b === "boolean" ? b : dflt;
   return {
@@ -575,7 +603,7 @@ async function catalog(token?: string): Promise<CatalogModel[]> {
           const entry = rec(m);
           if (!entry?.id) return null;
           const size = typeof entry.max_context_length === "number" ? entry.max_context_length : undefined;
-          return catalogEntry(String(entry.id), size, rec(entry.capabilities));
+          return catalogEntry(friendlyId(String(entry.id)), size, rec(entry.capabilities));
         })
         .filter((m): m is CatalogModel => m !== null);
       if (mapped.length) {
